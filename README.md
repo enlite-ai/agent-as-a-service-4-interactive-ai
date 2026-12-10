@@ -28,7 +28,12 @@ InteractiveAI is the operator-facing UI and recommendation gateway that A3S serv
 it renders the simulator state and calls out to A3S (or the external RL agent) for
 recommendations. This repo (`a3s-service/`) lives inside the InteractiveAI checkout,
 which you get from [`github.com/ainetus/InteractiveAI`](https://github.com/ainetus/InteractiveAI) —
-see that repo's own README for how to download and install it.
+see that repo's own README for how to download and install it. Then, from the root
+of that checkout:
+
+```bash
+git clone https://github.com/enlite-ai/agent-as-a-service-4-interactive-ai.git a3s-service
+```
 
 ## Run it
 
@@ -39,15 +44,24 @@ A3S and InteractiveAI start independently, A3S first.
 ```bash
 cd a3s-service
 
-# the agent code and assets live on the `docker` branch
+# the T2.1 agent code and its action list live on the `docker` branch
 git clone --branch docker https://github.com/ainetus/T2.1_deep_expert.git \
     resources/PowerGrid/T2.1_deep_expert
 
-# no ready-made repo for these — copy them across as-is from
-# https://github.com/IRT-SystemX/InteractiveAI/tree/main/usecases_examples/PowerGrid
-#   config/CONFIG.toml                    -> resources/PowerGrid/PowerGridgrid2op_poc_simulator/CONFIG_POWERGRID.toml
-#   Ressources/env_ICAPS_input_data_test  -> resources/PowerGrid/PowerGridgrid2op_poc_simulator/env_ICAPS_input_data_test
-#   Ressources/XD_silly_repo              -> resources/PowerGrid/PowerGridgrid2op_poc_simulator/XD_silly_repo
+# its PPO checkpoint is not in git: it is an asset of the models-v1 release.
+# The zip holds model/PPO_SB3.zip, so unpack it into PPO_SB3/.
+curl -L -o /tmp/PPO_SB3_models-v1.zip \
+    https://github.com/ainetus/T2.1_deep_expert/releases/download/models-v1/PPO_SB3_ai4realnet_small_models-v1.zip
+unzip -o /tmp/PPO_SB3_models-v1.zip -d resources/PowerGrid/T2.1_deep_expert/PPO_SB3
+
+# the simulator's config, grid data and the xd agent: copy them from the
+# InteractiveAI checkout around this one, so A3S replays exactly the grid the
+# simulator runs (same files as IRT-SystemX/InteractiveAI usecases_examples/PowerGrid)
+SIM=../usecases_examples/PowerGrid
+DST=resources/PowerGrid/PowerGridgrid2op_poc_simulator
+mkdir -p $DST
+cp $SIM/config/CONFIG.toml $DST/CONFIG_POWERGRID.toml
+cp -r $SIM/Ressources/env_ICAPS_input_data_test $SIM/Ressources/XD_silly_repo $DST/
 ```
 
 The result must look like this:
@@ -73,6 +87,9 @@ Check it with:
 It lists exactly which files are missing per agent. `local_setup.sh` runs the
 same check on the agent you selected and refuses to build if it fails.
 
+The resources are copied into the image at build time, so after changing them
+rebuild: rerunning `local_setup.sh` does that (it always builds).
+
 **2. Build and start A3S:**
 
 ```bash
@@ -87,20 +104,20 @@ check and prints the URL InteractiveAI has to call:
   For InteractiveAI:  http://host.docker.internal:5010/api/v1/recommendation
 ```
 
-**3. Start InteractiveAI against it**, from the repo root — pass that URL to
-`--a3s`:
+**3. Start InteractiveAI against it**, from the InteractiveAI repo root:
 
 ```bash
-
-```bash
-# on any other port, pass the URL the previous step printed
-./local_setup.sh --a3s <ULR_from_previous_step> # e.g. http://host.docker.internal:6000/api/v1/recommendation
+./local_setup.sh --a3s          # A3S on the default port 5010: no URL needed
+./local_setup.sh --a3s <URL>    # any other port: the URL step 2 printed,
+                                # e.g. http://host.docker.internal:6000/api/v1/recommendation
 ```
 
 That points `cab_recommendation` at A3S and fails fast if nothing answers there.
 It must be the `host.docker.internal` URL, not `localhost`: the recommendation
 service calls it from inside its own container. Nothing in `.secrets` needs to
 change — `--a3s` wins over `RL_AGENT_API_URL` for that run, and A3S needs no token.
+It also raises the recommendation timeout (`RL_AGENT_TIMEOUT`) from 30 s to 110 s,
+because A3S plays every candidate forward before it answers.
 
 `local_setup.sh` prints the login for the InteractiveAI UI and PowerGrid simulator
 at the end: user `powergrid_user`, password `test`.
@@ -149,9 +166,13 @@ Then either keep using `./local_setup.sh --a3s <url>` at the repo root, or set
 
 ```sh
 export RL_AGENT_API_URL=http://host.docker.internal:5010/api/v1/recommendation
+export RL_AGENT_TIMEOUT=110   # the 30 s default cuts A3S off; --a3s sets this for you
 ```
 
 in `config/dev/cab-standalone/.secrets` and run `./local_setup.sh` without the flag.
+To offer A3S next to the other agents instead of in place of the first one, set
+`RL_AGENT_4_API_URL` there instead (it already defaults to a 110 s timeout); see
+InteractiveAI's README.
 
 If it does not come up: `docker logs caba3s-local`. Skipping step 1 is the usual
 cause — a missing resource file surfaces on the first recommendation request, not
@@ -172,14 +193,15 @@ accepted; the shapes are in `docs/architecture.md`.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `A3S_USE_CASES` | PowerGrid | Comma-separated `module:Class` use cases to load |
-| `A3S_DEFAULT_USE_CASE` | `PowerGrid` | Use case for requests without `?use_case=` |
-| `A3S_POWERGRID_AGENT` | `t2.1` | Policy serving PowerGrid: `t2.1` or `xd` (or `--agent`) |
-| `A3S_T21_MODEL_PATH` / `A3S_T21_ACTION_SPACE_PATH` | vendored | T2.1 checkpoint + action list |
+| `A3S_USE_CASES` | `integrations.powergrid:PowerGridUseCase` | Comma-separated `module:Class` use cases to load |
+| `A3S_DEFAULT_USE_CASE` | the first one loaded (`PowerGrid`) | Use case for requests without `?use_case=` |
+| `A3S_POWERGRID_AGENT` | `t2.1` in the image, `xd` outside it | Policy serving PowerGrid: `t2.1` or `xd` (or `--agent`) |
+| `A3S_T21_MODEL_PATH` / `A3S_T21_ACTION_SPACE_PATH` | the step 1 paths under `resources/PowerGrid/T2.1_deep_expert/` | T2.1 checkpoint + action list |
 | `A3S_T21_ACT_TOP_K` / `A3S_T21_PROPOSE_SCAN_LIMIT` | 20 / 60 | T2.1 tuning |
 
-Both PowerGrid policies ship in the image and neither loads anything until its
-first request, so switching is one variable plus a restart. `xd` is the
+Both PowerGrid policies ship in the image and neither loads its model until its
+first request, so switching is one variable plus a new container
+(`./docker/local_setup.sh --agent xd`; a `docker restart` keeps the old value). `xd` is the
 `XD_silly_repo` assistant (full planner for the fan-out); `t2.1` is the
 `T2.1_deep_expert` PPO policy (one forward pass, then simulation down its
 ranking). An unknown value fails at startup. What that comparison is and is not

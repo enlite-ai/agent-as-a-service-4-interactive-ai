@@ -26,12 +26,16 @@ logger = logging.getLogger(__name__)
 # evaluated against each other on identical requests. Both ship in the image and
 # neither loads anything until its first request, so naming one costs nothing at
 # startup for the other:
-#   "xd"   - the XD_silly_repo assistant's planner (default, the shipped behaviour)
+#   "xd"   - the XD_silly_repo assistant's planner
 #   "t2.1" - the T2.1_deep_expert PPO policy (see agent_implementations/t2_1_agent.py)
 RECOMMENDATION_ENGINES = {
     "xd": PowerGridAgent,
     "t2.1": ExpertPowerGridAgent,
 }
+# Used only when A3S_POWERGRID_AGENT is unset, i.e. outside the image (tests, a
+# local `flask run`). The image sets it to "t2.1" (docker/Dockerfile, and
+# docker/local_setup.sh passes it explicitly), so in a container t2.1 serves by
+# default.
 DEFAULT_ENGINE = "xd"
 
 

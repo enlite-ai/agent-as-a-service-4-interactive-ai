@@ -1,6 +1,7 @@
 # PowerGrid agent backed by the T2.1_deep_expert PPO policy, offered as an
 # alternative to the XD_silly_repo assistant so the two can be compared on the
-# same rollouts. Selected at startup by A3S_POWERGRID_AGENT (see api/utils.py).
+# same rollouts. Selected at startup by A3S_POWERGRID_AGENT (see
+# integrations/powergrid/use_case.py).
 """Adapter around the T2.1_deep_expert PPO policy.
 
 This wires *only* the PPO policy head of ``ExpertAgentRL``: an observation is

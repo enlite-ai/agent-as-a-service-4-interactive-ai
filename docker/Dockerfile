@@ -3,7 +3,7 @@
 # Which policy serves PowerGrid: "xd" or "t2.1". Both ship in this image
 # regardless of this value - it only sets the container's default, which an
 # `-e A3S_POWERGRID_AGENT=...` at `docker run`/compose time still overrides. See
-# the README section "Choosing which agent serves PowerGrid".
+# the README section "Configuration".
 ARG A3S_POWERGRID_AGENT=t2.1
 
 FROM python:3.11.6-slim

@@ -270,7 +270,8 @@ class PowerGridUseCase(EnvironmentUseCase):
         return PowerGridEnvironment()
 
     def build_agent(self, environment):
-        # "xd" (default) or "t2.1", chosen by A3S_POWERGRID_AGENT
+        # "t2.1" or "xd", chosen by A3S_POWERGRID_AGENT
+        # ("t2.1" in the image; unset, outside it, falls back to "xd")
         return RECOMMENDATION_ENGINES[engine_name](environment)
 ```
 
