@@ -33,6 +33,18 @@ dependencies = [
 t2-1 = [
     "stable-baselines3==2.2.1",
 ]
+# The Railway use case (integrations/railway); a PowerGrid image does not need it.
+railway = [
+    # 4.2.3, not the simulator's 4.2.6: maze-flatland does not import on the newer
+    # one. The scenarios step identically on both (tests/test_railway.py replays them).
+    "flatland-rl==4.2.3",
+    # Archives instead of git+https: the image has no git. Commits as pinned by the
+    # starter kit's Dockerfile (maze) and current when this was written (maze-flatland).
+    "maze-rl @ https://github.com/enlite-ai/maze/archive/88dcd86134f8baae2f6da09034e45c3b435ef1ba.zip",
+    "maze_flatland @ https://github.com/enlite-ai/maze-flatland/archive/6b0208155e136777cbe99dd79132f7137c6b587b.zip",
+    "scikit-learn",
+    "xgboost",
+]
 
 # torch==2.0.1+cpu only exists on PyTorch's own CPU wheel index, not PyPI.
 # uv reads this and resolves/installs it automatically (`uv sync`, `uv pip

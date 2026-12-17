@@ -326,7 +326,13 @@ How close it gets depends on what the producer sends:
   chronics to the incoming timestep and the observation is overlaid. The hidden
   state is lost, so a projection drifts from what the simulator would reach.
 
-For the exact path the producer and A3S must agree on scenario and seed (both
+Railway knows only the exact path. Its state (`flatland_replay_v1`, described in
+`integrations/railway/serialization.py`) carries the whole episode: map, timetable
+and every joint action so far, plus the steps each train is still held. Nothing in
+it is random, so there is no seed to agree on. The producer also sends the trains'
+positions; if the replay ends anywhere else, A3S returns no recommendation.
+
+For PowerGrid's exact path the producer and A3S must agree on scenario and seed (both
 read them from their `CONFIG_*.toml`), on the basename of the Grid2Op env data
 directory (`env_ICAPS_input_data_test`), and on the Grid2Op / LightSim2Grid
 versions.

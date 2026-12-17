@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+/uv.lock
+
+# Vendored PowerGrid resources (grid data, config, trained checkpoints,
+# third-party submission code) - fetched per the instructions in README.md,
+# not committed.
+/resources/PowerGrid/*
+!/resources/PowerGrid/.keepme
+# Same for Railway: the starter kit checkout and the trained model.
+/resources/Railway/*
+!/resources/Railway/.keepme
+/a3s_service.egg-info/

@@ -9,9 +9,13 @@ timesteps — returning one recommendation per (candidate, timestep) with the KP
 actually reached.
 
 The core is environment-agnostic; each environment ships as a self-contained
-integration. The one integration today is **PowerGrid** (Grid2Op), which speaks
-the same HTTP API as the external RL agent (`T2.1_deep_expert`) InteractiveAI
-calls by default, so it is a drop-in replacement for it.
+integration. There are two:
+
+- **PowerGrid** (Grid2Op) speaks the same HTTP API as the external RL agent
+  (`T2.1_deep_expert`) InteractiveAI calls by default, so it is a drop-in
+  replacement for it. "Run it" below is about this one.
+- **Railway** (Flatland) plans at the decisions of InteractiveAI's Railway
+  simulator: see [Railway](#railway).
 
 Design, payload formats and how to add an environment:
 [`docs/architecture.md`](docs/architecture.md).
@@ -178,6 +182,89 @@ If it does not come up: `docker logs caba3s-local`. Skipping step 1 is the usual
 cause — a missing resource file surfaces on the first recommendation request, not
 at startup, so the container looks healthy and the panel stays empty.
 
+## Railway
+
+InteractiveAI's Railway simulator pauses at a conflict between trains and asks the
+operator to decide. With A3S the options are an agent's plans instead of scripted
+ones: the XGBoost policy of the
+[Flatland starter kit](https://github.com/enliteai-maze/flatland-benchmarks-f3-starterkit/tree/xg-boost-policy)
+drives all trains to the end of the run, once per plan. The three steps are the same
+as for PowerGrid.
+
+> InteractiveAI's side of this (`RAILWAY_AGENT_API_URL`, the KPI projection popup) is
+> in [ainetus/InteractiveAI#45](https://github.com/ainetus/InteractiveAI/pull/45) and
+> not merged yet: until it is, use that pull request's branch in step 3.
+
+**1. Fetch the resources** (once per checkout — they are not committed):
+
+```bash
+cd a3s-service
+
+# the agent's code: the starter kit
+git clone --branch xg-boost-policy \
+    https://github.com/enliteai-maze/flatland-benchmarks-f3-starterkit.git \
+    resources/Railway/flatland-benchmarks-f3-starterkit
+
+# the agent's model: train it on variants of the simulator's scenarios (about 4 minutes)
+uv venv --python 3.11 && uv pip install ".[railway]"      # uv: https://docs.astral.sh/uv/
+.venv/bin/python -m integrations.railway.training.train --simulator ../usecases_examples/Railway
+```
+
+The result must look like this; `local_setup.sh` refuses to build without it:
+
+```
+resources/Railway/
+├── flatland-benchmarks-f3-starterkit/my_orga/   # the agent's code
+└── model/xgboost.ubj                            # its trained model
+```
+
+Expect a model that brings every train to its target in all six scenarios and in about
+97% of unseen variants (the starter kit's own model: 65%).
+
+**2. Build and start A3S:**
+
+```bash
+./docker/local_setup.sh --use-case railway      # from a3s-service/
+```
+
+**3. Start InteractiveAI against it**, from the InteractiveAI repo root, then the
+Railway simulator:
+
+```bash
+RAILWAY_AGENT_API_URL=http://host.docker.internal:5010/api/v1/recommendation ./local_setup.sh
+docker compose -f usecases_examples/Railway/docker-compose.yml up -d --build
+```
+
+Log in at <http://localhost:3200> as `railway_user`, password `test`, and start a single
+run in "Recommendation mode". When it pauses, open the card marked "Decision": R0, R1 and
+R2 are A3S's plans, and "Show KPI projections" shows how each one develops. Apply one, and
+the simulator plays it back. ("Co-learning" always keeps the scripted options.)
+
+If the options are in German, they are the scripted ones and A3S gave no answer:
+`docker logs cab_recommendation` says why.
+
+**Stop:** `A3S_CONTAINER=caba3s-railway ./docker/local_stop.sh` here; at the repo root
+`docker compose -f usecases_examples/Railway/docker-compose.yml down` and `./local_stop.sh`.
+
+### Without Docker
+
+Quicker to start, with InteractiveAI's Railway dev stack (Python 3.11 or 3.12, Node 20+)
+in place of steps 2 and 3:
+
+```bash
+# A3S, from a3s-service/
+A3S_USE_CASES=integrations.railway:RailwayUseCase FLASK_APP="app:create_app('dev')" \
+    .venv/bin/python -m flask run --port 5010
+
+# InteractiveAI, from its repo root in a second terminal; build the page once
+(cd frontend && npm ci && VITE_RAILWAY_SIMU=/railway-simu npm run build-only)
+RAILWAY_AGENT_API_URL=http://127.0.0.1:5010/api/v1/recommendation \
+    usecases_examples/Railway/devstack/start.sh
+```
+
+Any name and password log in. The recommendation service's log is
+`.cache/railway-devstack/logs/recommendation-service.log`.
+
 ## API
 
 ```
@@ -198,6 +285,7 @@ accepted; the shapes are in `docs/architecture.md`.
 | `A3S_POWERGRID_AGENT` | `t2.1` in the image, `xd` outside it | Policy serving PowerGrid: `t2.1` or `xd` (or `--agent`) |
 | `A3S_T21_MODEL_PATH` / `A3S_T21_ACTION_SPACE_PATH` | the step 1 paths under `resources/PowerGrid/T2.1_deep_expert/` | T2.1 checkpoint + action list |
 | `A3S_T21_ACT_TOP_K` / `A3S_T21_PROPOSE_SCAN_LIMIT` | 20 / 60 | T2.1 tuning |
+| `A3S_RAILWAY_MODEL_PATH` / `A3S_RAILWAY_STARTERKIT_PATH` | the step 1 paths under `resources/Railway/` | Railway model + starter kit |
 
 Both PowerGrid policies ship in the image and neither loads its model until its
 first request, so switching is one variable plus a new container
@@ -247,12 +335,11 @@ A new environment is a new package next to `integrations/powergrid/`. Nothing in
 2. Write at least one `Agent` for it, as above.
 3. Subclass `a3s_core.EnvironmentUseCase`: give it a `name` and return the two
    from `build_environment()` / `build_agent()`. Override `validate_envelope` to
-   reject payloads you can't read. `integrations/powergrid/use_case.py` is the
-   whole example.
+   reject payloads you can't read. `integrations/powergrid/use_case.py` and
+   `integrations/railway/use_case.py` are whole examples.
 4. Load it via `A3S_USE_CASES`, e.g.
    `integrations.powergrid:PowerGridUseCase,integrations.myenv:MyEnvUseCase`.
-   `local_setup.sh` doesn't pass this through, so add `-e A3S_USE_CASES=...`
-   to its `docker run` or set it in the Dockerfile.
+   `local_setup.sh` sets it from `--use-case`, so add yours to the `case` there.
 
 Callers pick the environment with `?use_case=<name>`; without it they get
 `A3S_DEFAULT_USE_CASE` (or the first one loaded).
@@ -274,14 +361,22 @@ They need the Grid2Op stack, so run them inside the container:
 docker exec caba3s-local python -m pytest tests -q
 ```
 
+`tests/test_railway.py` needs the `railway` extra instead and is skipped without it:
+
+```bash
+.venv/bin/python -m pytest tests/test_railway.py -q
+```
+
 ## Layout
 
 | Path | Role |
 | --- | --- |
 | `a3s_core/` | Environment-agnostic core: contract, envelope, rollout, use-case registry |
 | `integrations/powergrid/` | Grid2Op integration: environment, agents, formatting, KPIs |
+| `integrations/railway/` | Flatland integration: environment, agent, training |
 | `api/` | HTTP layer: schemas, use-case resolution |
 | `resources/PowerGrid/` | Grid2Op env + chronics, agent assets — not committed, see [Run it](#run-it) |
+| `resources/Railway/` | Starter kit and trained model — not committed, see [Railway](#railway) |
 | `docs/` | Architecture |
 | `docker/check_agents.sh` | Is an agent's `resources/PowerGrid/` layout complete? |
 
