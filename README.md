@@ -191,10 +191,6 @@ ones: the XGBoost policy of the
 drives all trains to the end of the run, once per plan. The three steps are the same
 as for PowerGrid.
 
-> InteractiveAI's side of this (`RAILWAY_AGENT_API_URL`, the KPI projection popup) is
-> in [ainetus/InteractiveAI#45](https://github.com/ainetus/InteractiveAI/pull/45) and
-> not merged yet: until it is, use that pull request's branch in step 3.
-
 **1. Fetch the resources** (once per checkout — they are not committed):
 
 ```bash
